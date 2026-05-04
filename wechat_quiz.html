@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<title>中农考研刷题</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'宋体',SimSun,serif}
+body{background:#f5f5f5;padding:10px;max-width:500px;margin:0 auto}
+.header{text-align:center;padding:15px 0;border-bottom:2px solid #1a6b3c;margin-bottom:15px}
+.header h1{font-size:20px;color:#1a6b3c}
+.header p{font-size:12px;color:#888;margin-top:5px}
+.card{background:#fff;border-radius:10px;padding:18px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,0.08)}
+.section-title{font-size:15px;font-weight:bold;color:#333;margin-bottom:10px;padding-left:8px;border-left:3px solid #1a6b3c}
+.btn{display:inline-block;padding:10px 20px;border:none;border-radius:6px;font-size:14px;cursor:pointer;margin:4px}
+.btn-primary{background:#1a6b3c;color:#fff;width:100%}
+.btn-secondary{background:#e8f5e9;color:#1a6b3c;border:1px solid #1a6b3c}
+.btn-danger{background:#d32f2f;color:#fff}
+.btn-small{padding:6px 12px;font-size:12px}
+.subject-tag{display:inline-block;padding:4px 12px;border-radius:12px;font-size:12px;margin:3px;cursor:pointer}
+.tag-active{background:#1a6b3c;color:#fff}
+.tag-inactive{background:#e0e0e0;color:#666}
+#questionArea{min-height:80px;line-height:1.7;font-size:14px;color:#333;white-space:pre-wrap}
+#answerArea{width:100%;min-height:80px;padding:10px;border:1px solid #ddd;border-radius:6px;font-size:14px;resize:vertical;font-family:'宋体',SimSun,serif}
+#feedbackArea{font-size:12px;color:#666;padding:8px;background:#fafafa;border-radius:6px;margin-top:8px}
+.status-bar{display:flex;justify-content:space-between;font-size:12px;color:#888;padding:8px 0}
+.hidden{display:none}
+select{width:100%;padding:8px;border:1px solid #ddd;border-radius:6px;font-size:14px;background:#fff}
+</style>
+</head>
+<body>
+<div class="header"><h1>中农考研刷题</h1><p>云端刷题 · 错题自动同步腾讯文档</p></div>
+
+<div class="card">
+<div class="section-title">选择科目</div>
+<div id="subjectSelect">
+<span class="subject-tag tag-inactive" onclick="selectSubject(this,'兽医病理学')">兽医病理学</span>
+<span class="subject-tag tag-inactive" onclick="selectSubject(this,'兽医药理学')">兽医药理学</span>
+<span class="subject-tag tag-inactive" onclick="selectSubject(this,'微生物与免疫学')">微生物与免疫学</span>
+</div>
+<div style="margin-top:10px">
+<label style="font-size:12px;color:#666">选择题型</label>
+<select id="questionType"></select>
+</div>
+<button class="btn btn-primary" onclick="startNewQuestion()" style="margin-top:10px">开始刷题</button>
+</div>
+
+<div id="sessionArea" class="hidden">
+<div class="card">
+<div class="status-bar">
+<span id="subjectDisplay">科目：未选择</span>
+<span>题号：<span id="qNumber">0</span></span>
+<span>正确率：<span id="accuracy">0</span>%</span>
+</div>
+</div>
+<div class="card">
+<div class="section-title">题目</div>
+<div id="questionArea">点击「开始刷题」出题</div>
+</div>
+<div class="card">
+<div class="section-title">你的答案</div>
+<textarea id="answerArea" placeholder="在此输入你的答案..."></textarea>
+<button class="btn btn-primary" onclick="submitAnswer()" style="margin-top:8px">提交答案</button>
+</div>
+<div id="resultArea" class="card hidden">
+<div class="section-title">评分结果</div>
+<div id="scoreDisplay" style="font-size:24px;font-weight:bold;text-align:center;padding:10px"></div>
+<div id="feedbackArea"></div>
+<div style="text-align:center;margin-top:10px">
+<button class="btn btn-secondary btn-small" onclick="startNewQuestion()">下一题</button>
+<button class="btn btn-small" style="background:#fff3e0;color:#e65100;border:1px solid #e65100" onclick="markWrong()">标记为不会</button>
+</div>
+</div>
+<div class="card" style="text-align:center">
+<button class="btn btn-secondary btn-small" onclick="showErrorBank()">查看错题库</button>
+<button class="btn btn-danger btn-small" onclick="endSession()">结束刷题</button>
+</div>
+</div>
+
+<div id="errorBankArea" class="card hidden">
+<div class="section-title">错题库</div>
+<div id="errorList"></div>
+</div>
+
+<script>
+let currentSubject = '';
+let currentType = '';
+let questionCount = 0, correctCount = 0, errorCount = 0;
+let errorBank = [];
+let currentQuestionData = null;
+const API_BASE = '';  // 同域，云端部署后自动适配
+
+// 加载各科题型配置
+async function loadConfig() {
+    try {
+        const r = await fetch(API_BASE + '/api/config');
+        window.subjectConfig = await r.json();
+    } catch(e) {
+        // 降级：使用内置配置
+        window.subjectConfig = {
+            '兽医病理学': {'types': ['名词解释','问答题','对比题']},
+            '兽医药理学': {'types': ['名词解释','单项选择题','填空题','简答题']},
+            '微生物与免疫学': {'types': ['名词解释','简答题','论述题']}
+        };
+    }
+    // 默认选中第一个科目的题型
+    selectSubject(document.querySelector('.subject-tag'), '兽医病理学');
+}
+window.onload = loadConfig;
+
+function selectSubject(el, subj) {
+    document.querySelectorAll('.subject-tag').forEach(t => t.className = 'subject-tag tag-inactive');
+    el.className = 'subject-tag tag-active';
+    currentSubject = subj;
+    updateTypes(subj);
+}
+function updateTypes(subject) {
+    const sel = document.getElementById('questionType');
+    sel.innerHTML = '';
+    const cfg = (window.subjectConfig || {})[subject] || {'types':['名词解释']};
+    cfg.types.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t; opt.textContent = t;
+        sel.appendChild(opt);
+    });
+}
+
+async function startNewQuestion() {
+    if (!currentSubject) { alert('请先选择科目'); return; }
+    currentType = document.getElementById('questionType').value;
+    document.getElementById('sessionArea').classList.remove('hidden');
+    document.getElementById('resultArea').classList.add('hidden');
+    document.getElementById('questionArea').textContent = '正在向云端请求题目...';
+    document.getElementById('answerArea').value = '';
+    questionCount++;
+    document.getElementById('qNumber').textContent = questionCount;
+    document.getElementById('subjectDisplay').textContent = '科目：' + currentSubject;
+    try {
+        const r = await fetch(API_BASE + '/api/question', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify({subject:currentSubject, type:currentType, count:questionCount})
+        });
+        const data = await r.json();
+        currentQuestionData = data;
+        document.getElementById('questionArea').textContent = data.question;
+    } catch(err) {
+        document.getElementById('questionArea').textContent = '云端连接失败：' + err;
+    }
+}
+
+async function submitAnswer() {
+    const answer = document.getElementById('answerArea').value.trim();
+    if (!answer || !currentQuestionData) return;
+    try {
+        const r = await fetch(API_BASE + '/api/grade', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body: JSON.stringify({questionData: currentQuestionData, userAnswer: answer})
+        });
+        const data = await r.json();
+        document.getElementById('resultArea').classList.remove('hidden');
+        document.getElementById('scoreDisplay').textContent = data.score + '/10分';
+        document.getElementById('feedbackArea').innerHTML =
+            '<p><b>正确要点：</b>' + (data.correct_points||'') + '</p>' +
+            '<p><b>遗漏/错误：</b>' + (data.mistakes||'') + '</p>' +
+            '<p><b>参考答案：</b>' + (data.model_answer||'') + '</p>';
+        if (data.score < 6) { errorCount++; addToErrorBank(currentQuestionData, data); }
+        else { correctCount++; }
+        document.getElementById('accuracy').textContent = Math.round(correctCount/(correctCount+errorCount)*100) || 0;
+    } catch(err) { alert('评分失败：' + err); }
+}
+
+function markWrong() {
+    if (currentQuestionData) {
+        errorCount++;
+        addToErrorBank(currentQuestionData, {score:0, mistakes:'用户自评不会'});
+    }
+    startNewQuestion();
+}
+function addToErrorBank(qdata, result) {
+    errorBank.push({question:qdata.question, subject:qdata.subject, type:qdata.type, result:result});
+}
+function showErrorBank() {
+    const area = document.getElementById('errorBankArea');
+    area.classList.toggle('hidden');
+    const list = document.getElementById('errorList');
+    if (errorBank.length === 0) { list.innerHTML = '<p style="color:#888;text-align:center">暂无错题（已自动同步腾讯文档）</p>'; }
+    else {
+        list.innerHTML = errorBank.map((e,i) =>
+            '<div style="padding:8px;margin:4px 0;background:#fff3e0;border-radius:6px;font-size:12px">' +
+            '<b>#'+(i+1)+'</b> ['+e.subject+'] '+e.type+'<br>'+e.question.substring(0,50)+'...</div>'
+        ).join('');
+    }
+}
+function endSession() {
+    if (questionCount===0) return;
+    alert('刷题结束！共'+questionCount+'题 正确率'+
+        Math.round(correctCount/(correctCount+errorCount)*100)+'% 错题'+errorBank.length+'道（已同步腾讯文档）');
+    questionCount=0; correctCount=0; errorCount=0; errorBank=[];
+    document.getElementById('qNumber').textContent='0';
+    document.getElementById('accuracy').textContent='0';
+    document.getElementById('sessionArea').classList.add('hidden');
+}
+</script>
+</body>
+</html>
